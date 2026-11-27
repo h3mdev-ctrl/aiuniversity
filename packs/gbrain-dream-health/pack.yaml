@@ -89,7 +89,13 @@ steps:
            gbrain config set dream.synthesize.session_corpus_dir <folder>
 
       Then tune the cost gate before the first night: dream.triage.threshold (default 0.5) decides which
-      transcripts get the expensive synthesis pass.
+      transcripts get the expensive synthesis pass, and dream.synthesize.budget_usd (default 5) caps each run.
+
+      If you chose A, synthesize reads those pages ONLY when the cycle runs in that source. A plain nightly
+      `gbrain dream` uses the default source and reports "no transcripts to process". Add to the nightly job:
+           gbrain dream --source <the private source> --phase synthesize --phase patterns
+      and confirm with a dry run that it finds them (it makes only the cheap triage calls):
+           gbrain dream --source <the private source> --phase synthesize --dry-run
 
   - id: embedding-widths-match
     instruction: >

@@ -45,6 +45,11 @@ switched off) and passes once fixed.
   migration; the takes column has been seen left behind.
 - **gbrain keeps its own copy of the model key.** Renewing a key means renewing it in
   `~/.gbrain/config.json` too. Compare hashes of the two copies, never the values.
+- **Synthesize reads conversation pages only in the cycle's own source.** Import conversations into a
+  private source and a plain `gbrain dream` (default source) still reports "no transcripts to process". Add a
+  second nightly call, `gbrain dream --source <that source> --phase synthesize --phase patterns`, and cap it
+  with `dream.synthesize.budget_usd` (default $5 a run). On 27-11-2026 the default run saw 0 transcripts and
+  the source-scoped run saw 245.
 - **Prove one real write before trusting the nightly job.** After enabling atoms, run
   `gbrain dream --phase extract_atoms` once and count new `atoms/` pages. On 27-11-2026 that took the brain
   from 202 atoms to 289 in one pass.
