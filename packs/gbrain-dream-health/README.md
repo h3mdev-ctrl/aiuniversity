@@ -52,6 +52,18 @@ switched off) and passes once fixed.
   second nightly call, `gbrain dream --source <that source> --phase synthesize --phase patterns`, and cap it
   with `dream.synthesize.budget_usd` (default $5 a run). On 27-11-2026 the default run saw 0 transcripts and
   the source-scoped run saw 245.
+- **A long synthesize run abandons its own tail.** Write-ups run as subagent jobs on a private
+  `dream-inline-<ms>-<id>` queue, one at a time by default (`dream.synthesize.inline_concurrency` 1), and the
+  cycle stops waiting after `dream.synthesize.subagent_wait_timeout_ms` (35 minutes). Whatever is still queued
+  then strands: no worker serves that queue again, and the next worker start cancels it
+  ("private_queue_reconciled"). On 27-11-2026 a 245-transcript backlog stranded 23 of 58 write-ups this way.
+  For a catch-up, raise both (we used 4 and 7200000, which finished 206 transcripts in 2h13m), and put
+  `gbrain dream retriage --source <src> --reconcile-queue --yes --max-usd <cap>` before the nightly
+  synthesize call so stranded work is re-queued instead of lost. A job you `gbrain jobs retry` on a dead
+  private queue just waits; reconcile it instead.
+- **Four concurrent write-ups can collide on saves.** At `inline_concurrency` 4, 3 of 206 saves died with
+  "Write admission is temporarily blocked by database contention" after their model call was paid. Use 2-3
+  for the nightly run, and let the reconcile step pick up the failures.
 - **Prove one real write before trusting the nightly job.** After enabling atoms, run
   `gbrain dream --phase extract_atoms` once and count new `atoms/` pages. On 27-11-2026 that took the brain
   from 202 atoms to 289 in one pass.
