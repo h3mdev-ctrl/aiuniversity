@@ -97,6 +97,30 @@ steps:
       and confirm with a dry run that it finds them (it makes only the cheap triage calls):
            gbrain dream --source <the private source> --phase synthesize --dry-run
 
+  - id: pages-can-save
+    instruction: >
+      Confirm agent-written pages (reflections, ideas, atoms) have somewhere to save. On a brain whose sources have
+      no canonical owner, every synthesis subagent pays for its model call and THEN has its put_page refused with
+      "no designated canonical owner"; the job goes dead and the cycle still reports ok. Measured 27-11-2026: 15
+      paid write-ups died this way and 101 more were queued to.
+    check:
+      type: command_succeeds
+      cmd: python packs/gbrain-dream-health/files/check_dream.py write-route
+    on_fail: |
+      Give agent-written pages a write route. Either let them save database-only (a brain-wide setting, so
+      the owner runs it; from a folder with no .env):
+
+        gbrain config set persistence.unbound_write database_only
+
+      or give the source a claimed writer so gbrain writes real files (see `gbrain sources writer status`).
+      Then prove it on a small budget before the nightly job:
+
+        gbrain config set dream.synthesize.budget_usd 1
+        gbrain dream --source <the conversations source> --phase synthesize
+        gbrain jobs stats        # subagent jobs must reach "done", not "dead"
+
+      If earlier runs left subagent jobs queued, cancel them first: they were planned under the old setting.
+
   - id: embedding-widths-match
     instruction: >
       Confirm every vector column (chunks, query cache, facts, takes) has the same width as the configured

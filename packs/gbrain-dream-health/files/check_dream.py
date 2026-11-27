@@ -7,6 +7,7 @@ not been written for ten weeks, reflections had never run, and 269 takes had fai
     python check_dream.py lens-phases     # the active schema pack declares extract_atoms + synthesize_concepts
     python check_dream.py lens-consent    # cycle.<phase>.enabled is true for each declared paid phase
     python check_dream.py synthesis       # synthesize has something to read (corpus dir or conversation pages)
+    python check_dream.py write-route     # agent-written pages can actually save (not refused after the paid call)
     python check_dream.py embed-widths    # every vector column matches the configured embedding model
     python check_dream.py takes-auth      # the last cycle's propose_takes did not abort on an auth error
 
@@ -102,6 +103,20 @@ def synthesis() -> int:
                 "then skip for want of >= 3 reflections in 30 days")
 
 
+def write_route() -> int:
+    """Synthesis and atom phases save pages through put_page. A brain with no source owner (classic mode) refuses
+    every such write with 'no designated canonical owner' - AFTER the model call is paid for. database_only lets
+    agent-written pages land in the database; a source with a claimed writer is the file-backed alternative."""
+    mode = (config("persistence.unbound_write") or "").lower()
+    if mode == "database_only":
+        print("ok: persistence.unbound_write = database_only (agent-written pages save to the database)")
+        return 0
+    return fail("persistence.unbound_write is not database_only, so on a brain whose sources have no canonical owner "
+                "every reflection/idea page is refused AFTER its model call ('no designated canonical owner'; the "
+                "subagent job goes dead). Set it, or claim a writer for the source (gbrain sources writer claim). "
+                "If a source already has a claimed writer, this check does not apply to it")
+
+
 def embed_widths() -> int:
     out = gbrain("migrate", "embeddings", "--status")
     col = re.search(r"Column:\s*(.+)", out)
@@ -132,7 +147,7 @@ def takes_auth() -> int:
     return 0
 
 
-CHECKS = {"lens-phases": lens_phases, "lens-consent": lens_consent, "synthesis": synthesis,
+CHECKS = {"lens-phases": lens_phases, "lens-consent": lens_consent, "synthesis": synthesis, "write-route": write_route,
           "embed-widths": embed_widths, "takes-auth": takes_auth}
 
 if __name__ == "__main__":

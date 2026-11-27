@@ -24,6 +24,8 @@ Run `gbrain-windows` first. Every check here is read-only and makes **no** model
   `true`. A paid phase that a pack newly declares waits for this opt-in.
 - **`synthesis-configured`**: synthesize has input: a corpus directory that exists, or
   `dream.synthesize.conversation_pages = true`.
+- **`pages-can-save`**: `persistence.unbound_write = database_only` (or the source has a claimed writer), so a
+  reflection is saved instead of refused after its paid model call.
 - **`embedding-widths-match`**: every vector column (`content_chunks`, `query_cache`, `facts`, `takes`) has
   the configured model's width, read from `gbrain migrate embeddings --status`.
 - **`model-key-live`**: the newest nightly log's `propose_takes` line did not abort on an auth error.
@@ -57,6 +59,8 @@ switched off) and passes once fixed.
 ## Anti-Patterns
 
 - ❌ Reading the cycle's exit code (or `gbrain doctor`'s score) as proof the dream worked.
+- ❌ Calling synthesis fixed because it found transcripts. On 27-11-2026 it found 245 and saved none: every page
+  write was refused after its model call. Check that subagent jobs reach `done`, and open one page it wrote.
 - ❌ Forking `gbrain-base-v2` for a custom page type and leaving `"phases": []`.
 - ❌ Running `gbrain dream --dry-run` as a cheap health probe. It calls the model.
 - ❌ Importing every agent session (`gbrain transcripts ingest --all`) into a source that publishes, or
