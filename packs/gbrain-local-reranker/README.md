@@ -93,6 +93,11 @@ except the fail-open audit log.
   pool.** Verified: 25 realistic-length documents didn't complete reranking
   within 3 minutes at any model size tried, on CPU (Trap 11). Don't set up
   this pack expecting CPU to "just be slower."
+- **Make the server self-heal, not just start at logon.** A crashed reranker
+  with a logon-only task stays down until the next logon: four weeks on
+  2026-11-27, all of it silently unranked. Repeat the task every 15 minutes
+  with an idempotent launcher, and have the launcher refuse to start a second
+  copy while one is still loading (Trap 16).
 
 ## Anti-Patterns
 

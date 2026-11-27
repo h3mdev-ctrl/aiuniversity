@@ -343,6 +343,7 @@ aiuniversity/
     audit/                 observability, notification and rollback-safety hooks
     gbrain-windows/        gbrain set up + proven live on Windows
     gbrain-local-reranker/ a free local reranker in place of the hosted one
+    gbrain-dream-health/   prove the nightly dream cycle does its work, not just exits 0
     windows-shell/         Windows shell footguns (UTF-8/SSL, PS 5.1, scheduled-task env)
     obsidian-wiki/         a free-publishable LLM wiki, linked into memory
   tests/                   390 tests

@@ -415,6 +415,30 @@ Both verified 2026-09-09; both cost real time because the tool prints "Set ...".
    and the reranker never fired; flag-off = 0/3 failures and the reranker fired
    every time. Use the flag; do not trust the knob.
 
+## Trap 16: a logon-only task never restarts a crashed reranker, and a slow load can double it
+
+Measured 2026-11-27. The reranker died on 30-10 with
+`ggml-cuda.cu: GGML_ASSERT(stat == cudaSuccess) failed` (the card was shared with ComfyUI and Ollama). Its
+scheduled task had one trigger, **At logon**, and the laptop was not logged off for four weeks, so nothing
+started it again. Because the reranker is fail-open (see the top of this pack), every `gbrain query` for those
+four weeks returned unranked results with no error anywhere.
+
+1. **Add a repeating trigger, not just logon.** Every 15 minutes, with `MultipleInstances = IgnoreNew`,
+   `StartWhenAvailable`, and no battery stop. The launcher must exit 0 when the port is already served, so the
+   repeat costs one port check (`reranker already listening on 8081 -- nothing to do`).
+2. **Guard against a second copy while the first is still loading.** With the GPU starved, the load took
+   **6 minutes** against the launcher's 180 s bind wait: the launcher logged `FATAL: 8081 not bound` and exited,
+   but left the loading process alive, and it bound later. A repeat 15 minutes on would see "port not served"
+   and start a second copy into the same full card. Before launching, exit if a `llama-server.exe` with the
+   reranker's own `ExecutablePath` is already running (match the path: Ollama ships its own
+   `llama-server.exe`s, and those must not count).
+
+```powershell
+$loading = Get-CimInstance Win32_Process -Filter "Name='llama-server.exe'" |
+    Where-Object { $_.ExecutablePath -eq $Exe }
+if ($loading) { exit 0 }   # still loading -- never start another beside it
+```
+
 ## Measured payoff — is the local reranker actually worth it?
 
 Verified 2026-09-09 on a real 7,600-page brain (58,676 chunks). 20 qrels built

@@ -1,0 +1,129 @@
+# gbrain-dream-health -- prove the nightly dream cycle is actually DOING its work, not just exiting 0.
+#
+# WHY THIS EXISTS: `gbrain dream` prints a per-phase report where a phase that never ran shows as "-"
+# (skipped), not "!" or "x" (failed). The cycle exits 0 and `gbrain doctor` stays green. On 27-11-2026 one
+# brain had run its nightly cycle every night for months, and:
+#   - atoms and concepts had not been written for TEN WEEKS: a custom schema pack forked from gbrain-base-v2
+#     (to add two page types) silently dropped the extract_atoms + synthesize_concepts phases the earlier
+#     creator pack declared ("active pack does not declare this phase in its phases: list");
+#   - reflections and cross-session patterns had NEVER run: dream.synthesize.session_corpus_dir was never set,
+#     so synthesize skipped, and patterns skipped for want of >= 3 reflections in 30 days;
+#   - 269 takes failed to embed EVERY night: the takes vector column was still 1536d from an old OpenAI
+#     embedder after pages moved to a 1024d local model ("takes_embedding_width_mismatch");
+#   - propose_takes aborted on an auth error for five nights: the model key in ~/.gbrain/config.json had
+#     expired while the project .env key (a separate copy) had been renewed.
+# Every one of those is a "-" or a one-line "!" inside a long log nobody reads.
+#
+# WHAT YOU NEED: a working gbrain (run gbrain-windows first) with a nightly `gbrain dream` on a schedule, and
+# Python 3. The checks are read-only and make NO model calls. Do not use `gbrain dream --dry-run` as a health
+# check: its synthesize and extract_atoms phases still call the model ("--dry-run does NOT mean zero LLM calls").
+#
+# COST OF THE FIXES: extract_atoms runs on gbrain's utility tier (Haiku) at ~50 pages a night under its own
+# per-run page and budget caps. Synthesize runs a cheap scored triage first and only sends transcripts that
+# clear dream.triage.threshold to the expensive subagents. Embedding fixes are free on a local embedder.
+name: gbrain-dream-health
+version: 0.1.0
+steps:
+  - id: lens-phases-declared
+    instruction: >
+      Confirm the ACTIVE schema pack declares the lens phases (extract_atoms, synthesize_concepts). Only
+      gbrain-creator and gbrain-everything declare them among the bundled packs; a pack you forked from
+      gbrain-base or gbrain-base-v2 has "phases": [] and silently turns them off.
+    check:
+      type: command_succeeds
+      cmd: python packs/gbrain-dream-health/files/check_dream.py lens-phases
+    on_fail: |
+      Your active pack does not declare the lens phases. Pick ONE:
+
+      1. A bundled lens pack (simplest, if you have no custom page types):
+           gbrain config set schema_pack gbrain-creator        # or gbrain-everything
+      2. Keep your own pack (you added page types) and declare the phases in it. Back up first, then edit
+         ~/.gbrain/schema-packs/<your-pack>/pack.json so it has:
+           "phases": ["extract_atoms", "synthesize_concepts"]
+         and validate:
+           gbrain schema validate <your-pack>
+
+      Check that your pack still declares the `atom` and `concept` page types; extract_atoms writes atoms/
+      pages.
+
+  - id: lens-phases-consented
+    instruction: >
+      Confirm each declared lens phase is switched on. A paid phase that a pack newly declares waits for an
+      explicit opt-in (consent_required) and is skipped until you give it.
+    check:
+      type: command_succeeds
+      cmd: python packs/gbrain-dream-health/files/check_dream.py lens-consent
+    on_fail: |
+      Opt in to both phases (they call your utility-tier model, Haiku by default):
+
+        gbrain config set cycle.extract_atoms.enabled true
+        gbrain config set cycle.synthesize_concepts.enabled true
+
+      Then run ONE real pass to prove it writes, before trusting the nightly job:
+
+        gbrain dream --phase extract_atoms
+
+      and confirm new pages appear: gbrain list --type atom --limit 50
+
+  - id: synthesis-configured
+    instruction: >
+      Confirm synthesize has something to read. Without a session corpus directory or conversation pages it
+      skips with "session_corpus_dir is unset", writes no reflections, and patterns never run.
+    check:
+      type: command_succeeds
+      cmd: python packs/gbrain-dream-health/files/check_dream.py synthesis
+    on_fail: |
+      Synthesis is not configured. It reads EITHER files in a corpus directory OR imported conversation pages.
+      Choose deliberately -- both feed your conversations to a paid model each night:
+
+      A. Import your agent session logs as conversation pages (redacted text turns), then let synthesize
+         read them:
+           gbrain transcripts status                         # found vs imported, per harness
+           gbrain transcripts ingest --all --dry-run --limit 5
+           gbrain transcripts ingest --since <ISO date> --source-id <a private source>
+           gbrain transcripts audit-secrets                  # read-only: imported pages that still carry a secret
+           gbrain config set dream.synthesize.conversation_pages true
+         Import into a PRIVATE source, never one that publishes. Start with --since (recent weeks), not --all:
+         a long-lived agent setup can hold thousands of session files.
+      B. Point it at a folder of plain-text transcripts you already keep:
+           gbrain config set dream.synthesize.session_corpus_dir <folder>
+
+      Then tune the cost gate before the first night: dream.triage.threshold (default 0.5) decides which
+      transcripts get the expensive synthesis pass.
+
+  - id: embedding-widths-match
+    instruction: >
+      Confirm every vector column (chunks, query cache, facts, takes) has the same width as the configured
+      embedding model. Switching embedders migrates page chunks but has been seen to leave the takes column at
+      the old width, and then every take fails to embed every night while the cycle exits 0.
+    check:
+      type: command_succeeds
+      cmd: python packs/gbrain-dream-health/files/check_dream.py embed-widths
+    on_fail: |
+      A vector column is the wrong width. Re-run the migration TO YOUR CURRENT MODEL; it resizes the stragglers
+      and embeds the rows that were refused:
+
+        gbrain migrate embeddings --status
+        gbrain migrate embeddings --to <provider:model> --dim <N> --dry-run      # plan + cost, changes nothing
+
+      Stop the job supervisor first (the plan warns that live worker writes are counted stale), then:
+
+        gbrain migrate embeddings --to <provider:model> --dim <N> --yes --max-cost-usd <cap>
+
+      A local embedder (ollama, llama-server) prices at $0. Restart the supervisor afterwards (gbrain-windows
+      covers starting it detached).
+
+  - id: model-key-live
+    instruction: >
+      Confirm the last nightly cycle's propose_takes did not abort on an auth error. gbrain keeps its own copy
+      of the model API key in ~/.gbrain/config.json; renewing the key in a project .env does not renew it.
+    check:
+      type: command_succeeds
+      cmd: python packs/gbrain-dream-health/files/check_dream.py takes-auth
+    on_fail: |
+      gbrain's own model key is dead. Put the new key into ~/.gbrain/config.json yourself (edit the file;
+      never paste a key into a chat or a command line), then confirm with:
+
+        gbrain models doctor
+
+      Add a drift check to whatever health job you run: compare a hash of the two copies, never the values.
