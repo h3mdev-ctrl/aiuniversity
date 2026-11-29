@@ -70,6 +70,37 @@ $s.AuthenticateAsClient('www.example.com')
 (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($s.RemoteCertificate)).Issuer
 ```
 
+**Fix for Python (the cause remains, Python stops caring).** Install
+`truststore` (`python -m pip install truststore`) so Python's `ssl` module uses
+the Windows certificate store, the same one PowerShell and the browsers use.
+Per script, put this before importing `requests`:
+
+```python
+import truststore
+
+truststore.inject_into_ssl()
+```
+
+For every Python script run by this user, save this as `usercustomize.py` in the
+folder printed by `python -m site --user-site` (create the folder if it does
+not exist). Delete the file to undo:
+
+```python
+try:
+    import truststore
+
+    truststore.inject_into_ssl()
+except Exception:
+    pass  # fail-safe: Python must still start if truststore is missing
+```
+
+Measured with antivirus HTTPS scanning on: `requests` failed, then worked once
+this was in place; stdlib `urllib` worked either way. It does not apply under
+`python -I` (isolated mode skips the user folder), in virtual environments, or
+to non-Python tools (`yt-dlp.exe`, curl builds that bring their own certificates).
+
+The PowerShell route below is the **workaround** for those tools:
+
 **Simple JSON POST/GET:**
 ```powershell
 $body = @{ key = 'value' } | ConvertTo-Json -Compress

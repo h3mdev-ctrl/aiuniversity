@@ -69,30 +69,41 @@ steps:
 
   - id: python-https
     instruction: >
-      Confirm Python can actually make an HTTPS request. When antivirus or a proxy
-      inspects HTTPS, Python fails certificate verification even when the network is fine --
-      so a script that hits any API dies on the first outbound call.
+      Confirm Python can actually make an HTTPS request with `requests`, the library
+      most scripts use. When antivirus or a proxy inspects HTTPS, `requests` fails
+      certificate verification even when the network is fine -- so a script that hits
+      any API dies on the first outbound call. (This tests `requests`, not the
+      standard library's urllib: urllib reads the Windows certificate store and can
+      pass while `requests`, which ships its own certificate list, fails.)
     check:
       type: command_succeeds
       cmd: |
-        python -c "import urllib.request; urllib.request.urlopen('https://pypi.org/simple/', timeout=20)"
+        python -c "import requests; requests.get('https://pypi.org/simple/', timeout=20)"
     on_fail: >
-      Python can't verify HTTPS certificates (SSLCertVerificationError:
-      CERTIFICATE_VERIFY_FAILED). WORKAROUND, NOT A FIX: what follows routes around
-      the cause, it does not remove it. Cause: something on the machine re-signs
-      HTTPS traffic with its own root certificate (antivirus "Web Shield" / HTTPS
-      scanning, or a corporate proxy). The Windows certificate store trusts that
-      root; Python's bundled certifi list does not, so Python fails while a browser
-      and PowerShell work. It is NOT specific to one Python version -- downgrading
-      does not help. Confirm the cause by reading the certificate issuer of any
-      HTTPS site (diagnostic in files/windows_gotchas.md): if it names your
-      antivirus or proxy instead of a public CA, that is the answer. REAL FIX: turn
-      off HTTPS scanning in that product, or exclude the hosts you call. Expect it
-      to come back -- some products silently re-enable it. Until then, route HTTPS
-      through PowerShell instead -- `Invoke-RestMethod` for JSON, .NET `HttpClient`
-      for multipart uploads (see files/windows_gotchas.md for copy-paste patterns).
-      Pointing `REQUESTS_CA_BUNDLE` / `SSL_CERT_FILE` at the default certifi file
-      will not help, because that file lacks the re-signing root.
+      `requests` can't verify HTTPS certificates (SSLError / CERTIFICATE_VERIFY_FAILED).
+      If the error is instead `ModuleNotFoundError: requests`, run
+      `python -m pip install requests` and re-run this step.
+      Cause: something on the machine re-signs HTTPS traffic with its own root
+      certificate (antivirus "Web Shield" / HTTPS scanning, or a corporate proxy).
+      The Windows certificate store trusts that root; the certificate list bundled
+      with `requests` (certifi) does not, so `requests` fails while a browser and
+      PowerShell work. It is NOT specific to one Python version -- downgrading does
+      not help. Confirm the cause by reading the certificate issuer of any HTTPS
+      site (diagnostic in files/windows_gotchas.md): if it names your antivirus or
+      proxy instead of a public CA, that is the answer.
+      FIX FOR THE CAUSE: turn off HTTPS scanning in that product, or exclude the
+      hosts you call. Expect it to come back -- some products silently re-enable it.
+      FIX FOR PYTHON (the cause remains, Python stops caring): `python -m pip
+      install truststore`, then make Python use the Windows store at startup by
+      saving the snippet in files/windows_gotchas.md as usercustomize.py in the
+      folder printed by `python -m site --user-site` (create it if missing). Delete
+      that file to undo. It does not apply under `python -I`, in virtual
+      environments, or to non-Python tools such as yt-dlp.
+      WORKAROUND (routes around it, fixes nothing): do the HTTPS from PowerShell --
+      `Invoke-RestMethod` for JSON, .NET `HttpClient` for multipart uploads (see
+      files/windows_gotchas.md). Pointing `REQUESTS_CA_BUNDLE` / `SSL_CERT_FILE` at
+      the default certifi file will not help, because that file lacks the
+      re-signing root.
       (Separate but related: paths over 260 chars silently break Python's open() on
       Windows -- keep working paths short. See files/windows_gotchas.md.)
 
