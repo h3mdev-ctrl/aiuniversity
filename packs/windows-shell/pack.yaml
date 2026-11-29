@@ -6,7 +6,8 @@
 # that makes setup LOOK fine while quietly breaking, with an error that never
 # names the real cause:
 #   - Python defaults to a legacy ANSI code page on Windows -> mojibake + UnicodeDecodeError
-#   - Python 3.14 can't verify HTTPS certs on Win11 -> every requests/urllib call dies
+#   - Python can't verify HTTPS certs when a TLS-inspecting product (antivirus Web
+#     Shield, corporate proxy) re-signs traffic -> every requests/urllib call dies
 #   - PowerShell 5.1 reads a BOM-less .ps1 as ANSI -> silently skips blocks, exit 0, no error
 #
 # Every check runs a REAL executable (python / pwsh) so it works under cmd.exe --
@@ -58,6 +59,8 @@ steps:
         python -c "import sys; print(sys.stdout.encoding)"
       expect: utf-8
     on_fail: >
+      FIX, not a workaround: Python defaults to the legacy ANSI code page on
+      Windows, and UTF-8 mode removes that at the source.
       Python is not in UTF-8 mode -- its stdout encoding came back as something like
       cp1252, so non-ASCII output will mojibake and reading UTF-8 files can crash.
       Turn on UTF-8 mode permanently: `setx PYTHONUTF8 1`, then open a NEW terminal
@@ -66,8 +69,8 @@ steps:
 
   - id: python-https
     instruction: >
-      Confirm Python can actually make an HTTPS request. Python 3.14 on Windows 11
-      can fail certificate verification even when the network is completely fine --
+      Confirm Python can actually make an HTTPS request. When antivirus or a proxy
+      inspects HTTPS, Python fails certificate verification even when the network is fine --
       so a script that hits any API dies on the first outbound call.
     check:
       type: command_succeeds
@@ -75,12 +78,21 @@ steps:
         python -c "import urllib.request; urllib.request.urlopen('https://pypi.org/simple/', timeout=20)"
     on_fail: >
       Python can't verify HTTPS certificates (SSLCertVerificationError:
-      CERTIFICATE_VERIFY_FAILED). This is a known Python-3.14-on-Windows trap. Do
-      NOT waste time on `REQUESTS_CA_BUNDLE`, `SSL_CERT_FILE`, or `curl` -- none of
-      them fix it here. Two things that DO work: (1) route HTTPS through PowerShell
-      instead -- `Invoke-RestMethod` for JSON, .NET `HttpClient` for multipart
-      uploads (see files/windows_gotchas.md for copy-paste patterns); (2) if you
-      control the interpreter, downgrade to Python 3.12/3.13, which verify fine.
+      CERTIFICATE_VERIFY_FAILED). WORKAROUND, NOT A FIX: what follows routes around
+      the cause, it does not remove it. Cause: something on the machine re-signs
+      HTTPS traffic with its own root certificate (antivirus "Web Shield" / HTTPS
+      scanning, or a corporate proxy). The Windows certificate store trusts that
+      root; Python's bundled certifi list does not, so Python fails while a browser
+      and PowerShell work. It is NOT specific to one Python version -- downgrading
+      does not help. Confirm the cause by reading the certificate issuer of any
+      HTTPS site (diagnostic in files/windows_gotchas.md): if it names your
+      antivirus or proxy instead of a public CA, that is the answer. REAL FIX: turn
+      off HTTPS scanning in that product, or exclude the hosts you call. Expect it
+      to come back -- some products silently re-enable it. Until then, route HTTPS
+      through PowerShell instead -- `Invoke-RestMethod` for JSON, .NET `HttpClient`
+      for multipart uploads (see files/windows_gotchas.md for copy-paste patterns).
+      Pointing `REQUESTS_CA_BUNDLE` / `SSL_CERT_FILE` at the default certifi file
+      will not help, because that file lacks the re-signing root.
       (Separate but related: paths over 260 chars silently break Python's open() on
       Windows -- keep working paths short. See files/windows_gotchas.md.)
 
@@ -94,6 +106,8 @@ steps:
       type: command_succeeds
       cmd: pwsh -NoProfile -Command "exit 0"
     on_fail: >
+      Cause: Windows PowerShell 5.1 reads a BOM-less .ps1 as ANSI. Options (a) and (b)
+      are WORKAROUNDS (they keep 5.1 working); (c) is the fix.
       `pwsh` (PowerShell 7) isn't installed, so you're relying on Windows PowerShell
       5.1 -- the one that mangles BOM-less .ps1 files with non-ASCII bytes and skips
       blocks with no error (a `foreach` that just never runs). Pick one: (a) keep all
