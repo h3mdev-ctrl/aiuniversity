@@ -26,6 +26,9 @@ wherever Claude Code was launched (usually your home folder) — it can't find i
   "C:\\Users\\<you>\\.claude\\plugins\\cache\\<marketplace>\\<plugin>\\<version>",
   "--shell=bun", "--silent", "start"]
 ```
+**Status: WORKAROUND.** The unfixed cause is in Claude Code itself (it does not
+expand the variable on Windows); the real fix is upstream. This was last confirmed
+in May 2026, so re-check that it still happens before applying the patch.
 **Caveat:** a plugin update overwrites this — re-apply after any version bump.
 
 **Diagnostic:** if a plugin is "connected" but silent, open its `.mcp.json` at
@@ -43,7 +46,7 @@ processes, restart, and verify the side-effect actually fires.
 **Cause:** Windows default `MAX_PATH` is 260 characters. Deeply-nested paths (common
 under `AppData`) silently exceed it and Python can't open them.
 
-**Fix:** copy the file somewhere short (e.g. `C:\Users\<you>\Downloads\`) before
+**Fix** (copying is a workaround; the long-paths setting below is the real fix): copy the file somewhere short (e.g. `C:\Users\<you>\Downloads\`) before
 opening, or enable long-path support (admin): set
 `HKLM\SYSTEM\CurrentControlSet\Control\FileSystem\LongPathsEnabled` to `1`.
 
@@ -51,7 +54,52 @@ opening, or enable long-path support (admin): set
 
 ## 3. HTTPS via PowerShell (the `python-https` fallback)
 
-When Python 3.14 can't verify certs, do the HTTPS from PowerShell instead.
+**Status: WORKAROUND.** When Python can't verify certs, do the HTTPS from
+PowerShell instead. The cause is a TLS-inspecting product (antivirus HTTPS
+scanning, a corporate proxy) re-signing traffic with its own root, which the
+Windows store trusts and Python's bundled certifi list does not. It is not
+Python-version-specific. Real fix: turn off HTTPS scanning in that product.
+
+Confirm the cause first by reading the issuer of any HTTPS certificate. If it
+names your antivirus or proxy rather than a public CA, that is it:
+
+```powershell
+$t = New-Object System.Net.Sockets.TcpClient('www.example.com',443)
+$s = New-Object System.Net.Security.SslStream($t.GetStream(),$false,({$true}))
+$s.AuthenticateAsClient('www.example.com')
+(New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($s.RemoteCertificate)).Issuer
+```
+
+**Fix for Python (the cause remains, Python stops caring).** Install
+`truststore` (`python -m pip install truststore`) so Python's `ssl` module uses
+the Windows certificate store, the same one PowerShell and the browsers use.
+Per script, put this before importing `requests`:
+
+```python
+import truststore
+
+truststore.inject_into_ssl()
+```
+
+For every Python script run by this user, save this as `usercustomize.py` in the
+folder printed by `python -m site --user-site` (create the folder if it does
+not exist). Delete the file to undo:
+
+```python
+try:
+    import truststore
+
+    truststore.inject_into_ssl()
+except Exception:
+    pass  # fail-safe: Python must still start if truststore is missing
+```
+
+Measured with antivirus HTTPS scanning on: `requests` failed, then worked once
+this was in place; stdlib `urllib` worked either way. It does not apply under
+`python -I` (isolated mode skips the user folder), in virtual environments, or
+to non-Python tools (`yt-dlp.exe`, curl builds that bring their own certificates).
+
+The PowerShell route below is the **workaround** for those tools:
 
 **Simple JSON POST/GET:**
 ```powershell
